@@ -6,7 +6,7 @@
             "name": "(lldb) Launch",
             "type": "lldb",
             "request": "launch",
-            "program": "${workspaceFolder}/cpp-jsonize",
+            "program": "${workspaceFolder}/cpp-jsonize-debug",
             "args": ["-f", "DSAMPLE_EXTERNAL_DEFINE=1,std=c++17", "tests/SampleHeader.hpp", "-p"],
             "cwd": "${workspaceFolder}",
             "preLaunchTask": "Build cpp-jsonize in Debug",

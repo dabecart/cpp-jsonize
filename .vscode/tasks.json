@@ -4,8 +4,8 @@
     {
       "label": "Build cpp-jsonize in Debug",
       "type": "shell",
-      "command": "./build.sh",
-      "args": ["--debug"],
+      "command": "make",
+      "args": ["debug"],
       "options": {
         "cwd": "${workspaceFolder}"
       },

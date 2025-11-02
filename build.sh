@@ -31,8 +31,30 @@ if [ ! -d "/usr/lib/llvm-14/lib" ]; then
 fi
 
 if [ "$1" == "--debug" ]; then
-    clang++ -std=c++17 jsonize.cpp -o cpp-jsonize -g -O0 -fstandalone-debug -I/usr/lib/llvm-14/include -L/usr/lib/llvm-14/lib -I./lib/argparse/include -lclang
-    echo "Built in debug mode"
+    make debug
+    OUTPUT=cpp-jsonize-debug
 else
-    clang++ -std=c++17 jsonize.cpp -o cpp-jsonize -O -I/usr/lib/llvm-14/include -L/usr/lib/llvm-14/lib -I./lib/argparse/include -lclang
+    make release
+    OUTPUT=cpp-jsonize-release
+fi
+
+if [ "$?" != "0" ]; then
+    echo "Fail to compile cpp-jsonize."
+    exit 1
+fi
+
+#---------------------------------------------------------------------------------------------------
+# Run test.
+#---------------------------------------------------------------------------------------------------
+# Generate the toJSON files.
+"./$OUTPUT" -f DSAMPLE_EXTERNAL_DEFINE=10 -p tests/SampleHeader.hpp -b -o tests/toJSON
+
+# Compile the test program.
+clang++ -std=c++17 tests/SampleProgram.cpp tests/toJSON.gen.cpp base64.cpp -I. -I/tests -I./lib/json/single_include -DSAMPLE_EXTERNAL_DEFINE=10 -lstdc++ -o tests/SampleProgram
+
+# Try to run it.
+./tests/SampleProgram
+
+if [ "$?" != "0" ]; then
+    echo "Fail to run tests."
 fi

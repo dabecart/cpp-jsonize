@@ -10,6 +10,8 @@ All `toJSON` calls will be found in this new header. To use them, pass the C++ v
 
 ## Dependencies
 
+Tested with `Clang++` version 14.0.0 and `GCC` version 12, running in Ubuntu 22.04.
+
 To compile you'll need to install the following:
 ```bash
 sudo apt update && sudo apt install -y clang libclang-dev build-essential llvm libstdc++-12-dev

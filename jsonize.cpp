@@ -28,6 +28,9 @@
 const int MAX_DEPTH = 10;
 const char* DEFAULT_OUTPUT = "toJSON";
 
+bool verbose = false;
+bool addBinaryField = false;
+
 // Objects.
 struct Field {
     std::string name;
@@ -61,8 +64,6 @@ std::vector<TypedefInfo> typedefs;
 std::set<std::string> generatedTypes;
 // Track the aliases of typedefs.
 std::map<std::string, std::string> typedefAliases;
-
-bool verbose = false;
 
 static std::string trim(const std::string &s) {
     size_t a = 0, b = s.size();
@@ -139,9 +140,37 @@ bool isBasicType(const std::string &typeRaw) {
     return isBasicName(resolved);
 }
 
-bool isContainer(const std::string &type) {
+bool isContainerType(const std::string &type) {
     return type.find("std::vector") != std::string::npos ||
            type.find("std::array") != std::string::npos;
+}
+
+std::string getContainedType(const std::string &type) {
+    std::string trimmed = type;
+    trimmed.erase(std::remove_if(trimmed.begin(), trimmed.end(), ::isspace), trimmed.end());
+
+    // Handle std::vector<T>
+    if (trimmed.rfind("std::vector<", 0) == 0) {
+        size_t start = trimmed.find('<') + 1;
+        size_t end = trimmed.rfind('>');
+        if (start != std::string::npos && end != std::string::npos && end > start)
+            return trimmed.substr(start, end - start);
+    }
+
+    // handle std::array<T, N>
+    if (trimmed.rfind("std::array<", 0) == 0) {
+        size_t start = trimmed.find('<') + 1;
+        size_t comma = trimmed.find(',', start);
+        if (start != std::string::npos && comma != std::string::npos && comma > start)
+            return trimmed.substr(start, comma - start);
+    }
+
+    // Fallback: no known container pattern.
+    return "";
+}
+
+bool isArrayType(const std::string &type) {
+    return type.find('[') != std::string::npos && type.find(']') != std::string::npos;
 }
 
 bool isFromUserFile(CXCursor cursor, const std::vector<std::string>& inputHeaders) {
@@ -454,19 +483,21 @@ std::string generateJSONFunction(const StructInfo& s, int depth=0) {
     code += "    nlohmann::ordered_json json;\n";
 
     for (const auto& f : s.fields) {
+        // TYPE
         code += "    json[\"" + f.name + "\"][\"type\"] = \"" + f.type + "\";\n";
 
+        // VALUE
         if (isPointerType(f.type)) {
             std::string base = trim(f.type.substr(0, f.type.find('*')));
             code += "    if (obj." + f.name + " != nullptr) {\n";
-            if (isBasicType(base))
+            if (isBasicType(base)) {
                 code += "        json[\"" + f.name + "\"][\"value\"] = *obj." + f.name + ";\n";
-            else
+            } else {
                 code += "        json[\"" + f.name + "\"][\"value\"] = toJSON(*obj." + f.name + ");\n";
+            }
             code += "    } else json[\"" + f.name + "\"][\"value\"] = nullptr;\n";
-        }
-
-        else if (f.type.find('[') != std::string::npos && f.type.find(']') != std::string::npos) {
+        } 
+        else if (isArrayType(f.type)) {
             std::string elemType = f.type.substr(0, f.type.find('['));
             std::string size_str = f.type.substr(f.type.find('[')+1, f.type.find(']')-f.type.find('[')-1);
 
@@ -482,21 +513,51 @@ std::string generateJSONFunction(const StructInfo& s, int depth=0) {
         else if (isBasicType(f.type)) {
             code += "    json[\"" + f.name + "\"][\"value\"] = obj." + f.name + ";\n";
         }
-        else if (isContainer(f.type)) {
+        else if (isContainerType(f.type)) {
             code += "    json[\"" + f.name + "\"][\"value\"] = nlohmann::ordered_json::array();\n";
-            // TODO: Fix for basic types.
-            code += "    for (auto& v : obj." + f.name + ") json[\"" + f.name + "\"][\"value\"].push_back(toJSON(v));\n\n";
+            if(isBasicType(getContainedType(f.type))) {
+                code += "    for (auto& v : obj." + f.name + ") json[\"" + f.name + "\"][\"value\"].push_back(v);\n";
+            } else {
+                code += "    for (auto& v : obj." + f.name + ") json[\"" + f.name + "\"][\"value\"].push_back(toJSON(v));\n";
+            }
         }
         else {
-            // Complex type: call toJSON recursively and include binary of the field as whole object
+            // Complex type: call toJSON recursively and include binary of the field as whole object.
             code += "    json[\"" + f.name + "\"][\"value\"] = toJSON(obj." + f.name + ");\n";
         }
         
-        if (f.isBitfield && !isPointerType(f.type)) {
-            code += "    json[\"" + f.name + "\"][\"bits\"] = " +  std::to_string(f.bits) + " ;\n\n";
-        }else {
-            code += "    json[\"" + f.name + "\"][\"binary\"] = base64_encode(reinterpret_cast<const unsigned char*>(&obj." + f.name + "), sizeof(obj." + f.name + "));\n\n";
+        // BITS
+        if (f.isBitfield) {
+            code += "    json[\"" + f.name + "\"][\"bits\"] = " +  std::to_string(f.bits) + " ;\n";
         }
+        
+        // BINARY
+        if (addBinaryField && !f.isBitfield) { // Cannot do casts of bitfields.
+            if (isPointerType(f.type)) {
+                code += "    json[\"" + f.name + "\"][\"binary\"] = base64_encode(reinterpret_cast<const unsigned char*>(obj." + f.name + "), sizeof(*obj." + f.name + "));\n";
+            } 
+            else if (isArrayType(f.type)) {
+                std::string elemType = f.type.substr(0, f.type.find('['));
+                std::string size_str = f.type.substr(f.type.find('[')+1, f.type.find(']')-f.type.find('[')-1);
+
+                code += "    json[\"" + f.name + "\"][\"binary\"] = nlohmann::ordered_json::array();\n";
+                code += "    for (int i = 0; i < " + size_str + "; ++i) {\n";
+                code += "        json[\"" + f.name + "\"][\"binary\"].push_back(base64_encode(reinterpret_cast<const unsigned char*>(&obj." + f.name + "[i]), sizeof(obj." + f.name + "[i])));\n";
+                code += "    }\n";
+            }
+            else if (isContainerType(f.type)) {
+                code += "    json[\"" + f.name + "\"][\"binary\"] = nlohmann::ordered_json::array();\n";
+                code += "    for (auto& v : obj." + f.name + ") json[\"" + f.name + "\"][\"binary\"].push_back(base64_encode(reinterpret_cast<const unsigned char*>(&v), sizeof(v)));\n";
+            }
+            else if (f.type.find("std::string") != std::string::npos) {
+                code += "    json[\"" + f.name + "\"][\"binary\"] = base64_encode(reinterpret_cast<const unsigned char*>(obj." + f.name + ".c_str()), obj." + f.name + ".length());\n";
+            }
+            else {
+                code += "    json[\"" + f.name + "\"][\"binary\"] = base64_encode(reinterpret_cast<const unsigned char*>(&obj." + f.name + "), sizeof(obj." + f.name + "));\n";
+            }
+        }
+
+        code += "\n";
     }
 
     code += "    return json;\n}\n\n";
@@ -508,12 +569,14 @@ std::string generateJSONFunction(const EnumInfo& e) {
     generatedTypes.insert(e.name);
 
     std::string code = "nlohmann::ordered_json toJSON(const " + e.name + "& obj) {\n";
+    code += "    nlohmann::ordered_json ret;\n";
+    code += "    ret[\"int\"] = static_cast<int>(obj);\n";
     code += "    switch(obj) {\n";
     for (const auto& v : e.values) {
-        code += "        case " + e.name + "::" + v + ": return \"" + v + "\";\n";
+        code += "        case " + e.name + "::" + v + ": ret[\"name\"] = \"" + v + "\";\n";
     }
     code += "    }\n";
-    code += "    return nullptr;\n}\n\n";
+    code += "    return ret;\n}\n\n";
     return code;
 }
 
@@ -577,10 +640,22 @@ void generateCppFile(std::string outputName) {
 }
 
 int main(int argc, char** argv) {
-    argparse::ArgumentParser parser(argv[0]);
+    argparse::ArgumentParser parser(argv[0], "1.0", argparse::default_arguments::none);
     parser.add_description("Parses C and C++ headers to generate toJSON function for each struct and enum inside.");
     parser.add_epilog("Written by @dabecart, 2025.");
 
+    parser.add_argument("-h", "--help")
+          .action([&](const std::string& s) {
+            std::cout << parser.help().str();
+          })
+          .default_value(false)
+          .help("Shows this help message.")
+          .implicit_value(true)
+          .nargs(0);
+    parser.add_argument("-v", "--verbose")
+          .help("Prints extra information during runtime.")
+          .default_value(verbose)
+          .implicit_value(!verbose);
     parser.add_argument("headers")
           .help("Routes to the headers to parse.")
           .metavar("HEADERS")
@@ -597,9 +672,10 @@ int main(int argc, char** argv) {
           .help("Set the output name of the .gen.cpp and .gen.hpp files.")
           .nargs(1)
           .metavar("OUT");
-    parser.add_argument("--verbose")
-          .default_value(false)
-          .implicit_value(true);
+    parser.add_argument("-b", "--binary")
+          .help("Add a binary field in Base64 to all variables.")
+          .default_value(addBinaryField)
+          .implicit_value(!addBinaryField);
 
     try {
        parser.parse_args(argc, argv);
@@ -619,7 +695,8 @@ int main(int argc, char** argv) {
     std::string outputName = DEFAULT_OUTPUT;
     if(parser.is_used("-o")) outputName = parser.get<std::string>("-o");
 
-    verbose = parser.get<bool>("--verbose");
+    verbose = parser.get<bool>("-v");
+    addBinaryField = parser.get<bool>("-b");
 
     parseHeaders(headers, flags, useParentFolders);
 

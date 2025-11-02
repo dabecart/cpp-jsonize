@@ -1,5 +1,5 @@
 # Built output.
-cpp-jsonize
+cpp-jsonize-*
 # Libraries folders (automatically created by ./build.sh).
 lib/
 # Output .gen.cpp and .gen.hpp files.

@@ -3,6 +3,7 @@
 
 #include <string>
 #include <array>
+#include <vector>
 
 typedef int     Integer;
 typedef double  Double;
@@ -26,7 +27,7 @@ typedef struct {
     Double double1;
     Double double2;
     std::string name;
-    std::array<int, 10> vector;
+    CEnum cEnum;
 } CStruct;
 
 // C++ like struct.
@@ -35,14 +36,14 @@ struct CppStruct {
     Integer intArray2[SAMPLE_EXTERNAL_DEFINE];
     Double double1;
     Double* double2;
+    CppEnum cppEnum;
+    std::vector<CStruct> vector;
 };
 
 // Multistruct, defined as C and C++.
 typedef struct BigStruct {
     CStruct c;
     CppStruct cpp;
-    CEnum cEnum;
-    CppEnum cppEnum;
 } LargeStruct;
 
 #endif // SAMPLE_HEADER_h

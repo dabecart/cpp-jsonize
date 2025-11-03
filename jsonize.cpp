@@ -481,6 +481,7 @@ std::string generateJSONFunction(const StructInfo& s, int depth=0) {
 
     std::string code = "nlohmann::ordered_json toJSON(const " + s.name + "& obj) {\n";
     code += "    nlohmann::ordered_json json;\n";
+    code += "    json[\"type\"] = \"" + s.name + "\"\n";
 
     for (const auto& f : s.fields) {
         // TYPE
@@ -569,14 +570,15 @@ std::string generateJSONFunction(const EnumInfo& e) {
     generatedTypes.insert(e.name);
 
     std::string code = "nlohmann::ordered_json toJSON(const " + e.name + "& obj) {\n";
-    code += "    nlohmann::ordered_json ret;\n";
-    code += "    ret[\"int\"] = static_cast<int>(obj);\n";
+    code += "    nlohmann::ordered_json json;\n";
+    code += "    json[\"type\"] = \"" + e.name + "\"\n";
+    code += "    json[\"int\"] = static_cast<int>(obj);\n";
     code += "    switch(obj) {\n";
     for (const auto& v : e.values) {
         code += "        case " + e.name + "::" + v + ": ret[\"name\"] = \"" + v + "\";\n";
     }
     code += "    }\n";
-    code += "    return ret;\n}\n\n";
+    code += "    return json;\n}\n\n";
     return code;
 }
 

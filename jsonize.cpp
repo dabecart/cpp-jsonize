@@ -575,8 +575,9 @@ std::string generateJSONFunction(const EnumInfo& e) {
     code += "    json[\"int\"] = static_cast<int>(obj);\n";
     code += "    switch(obj) {\n";
     for (const auto& v : e.values) {
-        code += "        case " + e.name + "::" + v + ": json[\"name\"] = \"" + v + "\";\n";
+        code += "        case " + e.name + "::" + v + ": json[\"name\"] = \"" + v + "\"; break;\n";
     }
+    code += "        default: break;\n";
     code += "    }\n";
     code += "    return json;\n}\n\n";
     return code;
